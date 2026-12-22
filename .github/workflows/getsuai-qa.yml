@@ -1,0 +1,71 @@
+name: GetSuAi QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id whose GetSuAi artifacts to test"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runs = gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name | startswith("GetSuAi-")) | .name'
+          if (-not $runs) { throw "no GetSuAi artifact in run $RUN_ID" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          foreach ($name in $runs) {
+            Write-Host "downloading artifact: $name"
+            gh run download "$RUN_ID" --repo "${{ github.repository }}" --name $name --dir dist
+          }
+          Get-ChildItem -LiteralPath dist -File | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+
+      - name: Verify installer payload and registration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
+          if (-not $setup) { throw 'no setup.exe in artifacts' }
+          $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($setup.FullName)
+          Write-Host "setup: $($setup.Name) ($($setup.Length) bytes)"
+          Write-Host "  FileDescription = $($vi.FileDescription)"
+          Write-Host "  ProductName     = $($vi.ProductName)"
+          Write-Host "  CompanyName     = $($vi.CompanyName)"
+          Write-Host "  FileVersion     = $($vi.FileVersion)"
+          $dir = Join-Path $env:RUNNER_TEMP 'getsuai-qa'
+          $log = Join-Path $env:RUNNER_TEMP 'getsuai-install.log'
+          Write-Host "silent install into $dir"
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '--silent', '--dir', $dir, '--log', $log -Wait -PassThru
+          Write-Host "installer exit code: $($p.ExitCode)"
+          Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Out-String | Write-Host
+          if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
+          Get-ChildItem -LiteralPath $dir -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
+          $exe = Join-Path $dir 'opencode-desktop.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw "installed exe missing: $exe" }
+          $reported = (& $exe --version | Out-String).Trim()
+          Write-Host "app --version: $reported"
+          if ($reported -notmatch 'opencode-rune 0\.1\.0 \(stable\)') { throw "unexpected version output: $reported" }
+          $uninstall = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+            Where-Object { (Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like 'GetSuAi*' }
+          $uninstall | ForEach-Object {
+            $props = Get-ItemProperty -LiteralPath $_.PSPath
+            Write-Host "uninstall entry: $($_.PSChildName) | $($props.DisplayName) | $($props.Publisher) | $($props.DisplayVersion) | $($props.InstallLocation)"
+          }
+          if (-not $uninstall) { throw 'no GetSuAi uninstall entry registered' }
+          $scheme = Get-Item 'HKCU:\Software\Classes\getsuai' -ErrorAction SilentlyContinue
+          if (-not $scheme) { throw 'getsuai:// scheme not registered' }
+          Write-Host "scheme getsuai -> $($scheme.'(default)')"
+          Write-Host 'QA OK'
