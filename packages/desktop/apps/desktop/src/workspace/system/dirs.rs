@@ -2,7 +2,7 @@
 //!
 //! | What | macOS | Windows |
 //! | --- | --- | --- |
-//! | The app's database (`opencode.sqlite`: settings, windows, tabs, drafts, prompt history) | `~/Library/Application Support/getsuai` | `%APPDATA%\getsuai` |
+//! | The app's database (`opencode.sqlite`: settings, windows, tabs, drafts, prompt history) | `~/Library/Application Support/rune-opencode` | `%APPDATA%\rune-opencode` |
 //! | Caches (Office fonts, updates) | `~/Library/Caches/rune-opencode` | `%LOCALAPPDATA%\rune-opencode\Cache` |
 //! | Motion log, historical `perf/` logs | `~/Library/Logs/opencode-rune` (`opencode-rune.stable`, `.beta`, `.pr-<N>`, `.debug` on those channels) | `%LOCALAPPDATA%\rune-opencode\Logs` |
 //! | Update downloads and records | `~/Library/Caches/<team bundle id>/Updates` | `%LOCALAPPDATA%\rune-opencode\Cache\Updates` |
@@ -30,8 +30,8 @@ use rune::dirs::AppDirs;
 
 use crate::App;
 
-const APP_ID: &str = "getsuai";
-const DEBUG_APP_ID: &str = "getsuai.debug";
+const APP_ID: &str = "rune-opencode";
+const DEBUG_APP_ID: &str = "rune-opencode.debug";
 
 /// The app's folders, for code that removes them (`install`).
 pub(crate) fn app() -> Option<&'static AppDirs> {
@@ -129,25 +129,10 @@ pub fn updates() -> Option<PathBuf> {
     Some(cache)
 }
 
-/// OpenCode Desktop's Electron `userData` folders in deterministic channel priority order
-/// (`packages/desktop/src/main/identity.ts:12-31`):
-/// - `stable` release: strictly production (`ai.opencode.desktop`) — never cross-imports beta/dev.
-/// - `beta` release: strictly Beta (`ai.opencode.desktop.beta`).
-/// - `dev` / PR / debug / `RUNE_DIRS_ROOT`: Dev first (`ai.opencode.desktop.dev`), falling back
-///   to production (`ai.opencode.desktop`) only when Dev is confirmed absent (also matches
-///   `perf/launch.bench.ts`, which places its fixture under `config/ai.opencode.desktop`).
+/// GetSuAi keeps its own profile: it never seeds settings, tabs or browser data from an
+/// installed OpenCode Desktop, so there are no folders to import from.
 pub fn official() -> Vec<PathBuf> {
-    let Some(app) = app() else { return Vec::new() };
-    let names: &[&str] = if app.is_rooted() || cfg!(debug_assertions) {
-        &["ai.opencode.desktop.dev", "ai.opencode.desktop"]
-    } else {
-        match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
-            Some("stable") => &["ai.opencode.desktop"],
-            Some("beta") => &["ai.opencode.desktop.beta"],
-            _ => &["ai.opencode.desktop.dev", "ai.opencode.desktop"],
-        }
-    };
-    names.iter().map(|n| app.sibling(n).config().to_owned()).collect()
+    Vec::new()
 }
 
 /// The browser and office engines' folders (installed versions, profiles, sockets), shared
