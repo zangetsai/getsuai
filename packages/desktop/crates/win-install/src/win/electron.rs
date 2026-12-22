@@ -16,7 +16,7 @@ use windows::core::HRESULT;
 use windows_registry::CURRENT_USER;
 
 use super::link_name;
-use crate::{DEV_ID, Product, STABLE_ID};
+use crate::Product;
 
 const SHARED: &str = "@opencodedesktop";
 
@@ -28,15 +28,19 @@ pub(super) struct ChannelSpec {
     pub guid: &'static str,
 }
 
+/// Upstream OpenCode's per-user Electron app IDs, kept only so an installed OpenCode can be
+/// found and left alone. GetSuAi's own IDs (`ai.getsuai.desktop*`) never appear here, so
+/// `ChannelSpec::for_id` never matches a GetSuAi product and the installer always installs
+/// beside OpenCode instead of adopting, replacing or retargeting it.
 pub(super) const CHANNELS: &[ChannelSpec] = &[
     ChannelSpec {
-        app_id: STABLE_ID,
+        app_id: "ai.opencode.desktop",
         exe: "OpenCode.exe",
         uninstaller: "Uninstall OpenCode.exe",
         guid: "d074f30d-5f88-5885-b075-be1348cc7676",
     },
     ChannelSpec {
-        app_id: DEV_ID,
+        app_id: "ai.opencode.desktop.dev",
         exe: "OpenCode Dev.exe",
         uninstaller: "Uninstall OpenCode Dev.exe",
         guid: "b82a3793-6cb8-5d2a-9ed8-4e6f2297ac4b",
