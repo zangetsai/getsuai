@@ -18,27 +18,24 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Download artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $runs = gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name | startswith("GetSuAi-")) | .name'
-          if (-not $runs) { throw "no GetSuAi artifact in run $RUN_ID" }
-          New-Item -ItemType Directory -Force dist | Out-Null
-          foreach ($name in $runs) {
-            Write-Host "downloading artifact: $name"
-            gh run download "$RUN_ID" --repo "${{ github.repository }}" --name $name --dir dist
-          }
-          Get-ChildItem -LiteralPath dist -File | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          pattern: GetSuAi-*
+          merge-multiple: true
+          path: dist
+          github-token: ${{ github.token }}
 
       - name: Verify installer payload and registration
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          Get-ChildItem -LiteralPath dist -File -ErrorAction SilentlyContinue |
+            Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
           $setup = Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
           if (-not $setup) { throw 'no setup.exe in artifacts' }
+          if ($setup.Name -notmatch '^GetSuAi-(.+)-windows-x64-setup\.exe$') { throw "unexpected setup name: $($setup.Name)" }
+          $version = $Matches[1]
           $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($setup.FullName)
           Write-Host "setup: $($setup.Name) ($($setup.Length) bytes)"
           Write-Host "  FileDescription = $($vi.FileDescription)"
@@ -57,7 +54,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $exe)) { throw "installed exe missing: $exe" }
           $reported = (& $exe --version | Out-String).Trim()
           Write-Host "app --version: $reported"
-          if ($reported -notmatch 'opencode-rune 0\.1\.0 \(stable\)') { throw "unexpected version output: $reported" }
+          if ($reported -notmatch "opencode-rune $([regex]::Escape($version)) \(stable\)") { throw "unexpected version output: $reported" }
           $uninstall = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
             Where-Object { (Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like 'GetSuAi*' }
           $uninstall | ForEach-Object {
