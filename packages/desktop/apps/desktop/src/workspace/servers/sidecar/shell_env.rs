@@ -97,7 +97,12 @@ fn apply_service_overrides(env: &mut BTreeMap<String, String>, isolated: bool) {
     env.insert("OPENCODE_CLIENT".into(), "desktop".into());
 
     if isolated && let Some(data) = super::host::data_dir() {
-        env.insert("XDG_STATE_HOME".into(), data.to_string_lossy().into_owned());
+        let root = data.to_string_lossy().into_owned();
+        // The private profile holds the CLI's state, storage and config, so a GetSuAi install
+        // never reads or writes the folders an OpenCode CLI or Desktop uses.
+        env.insert("XDG_STATE_HOME".into(), root.clone());
+        env.insert("XDG_DATA_HOME".into(), root.clone());
+        env.insert("XDG_CONFIG_HOME".into(), root);
     }
 
     apply_loopback_no_proxy(env);

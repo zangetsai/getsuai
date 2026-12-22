@@ -676,7 +676,10 @@ fn server_flags() -> (bool, bool) {
     let packaged = !cfg!(debug_assertions);
     let flag = |k: &str| std::env::var_os(k).is_some_and(|v| v == "1");
     let reuse = !packaged && flag("OPENCODE_DESKTOP_REUSE_SERVER");
-    let isolated = !packaged && !reuse && flag("OPENCODE_DESKTOP_ISOLATED_SERVER");
+    // GetSuAi keeps its own CLI profile (sessions, auth, config) instead of sharing the state
+    // and data folders of an installed OpenCode. Development builds keep the upstream behaviour
+    // unless `OPENCODE_DESKTOP_ISOLATED_SERVER=1` asks for the private profile.
+    let isolated = !reuse && (packaged || flag("OPENCODE_DESKTOP_ISOLATED_SERVER"));
     (reuse, isolated)
 }
 
