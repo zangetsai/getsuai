@@ -4,6 +4,13 @@
 
 Сайт: [getsu.ai](https://getsu.ai) · Скачать: [GitHub Releases](https://github.com/zangetsai/getsuai/releases)
 
+## Готовая сборка
+
+[GetSuAi 0.1.0 для Windows x64](https://github.com/zangetsai/getsuai/releases/tag/getsuai-v0.1.0) —
+[`GetSuAi-0.1.0-windows-x64-setup.exe`](https://github.com/zangetsai/getsuai/releases/download/getsuai-v0.1.0/GetSuAi-0.1.0-windows-x64-setup.exe)
+
+Релизы помечаются тегами вида `getsuai-v<версия>` (`v*` в форке занят тегами апстрима).
+
 ## Что это
 
 GetSuAi — это форк [OpenCode](https://github.com/anomalyco/opencode) (лицензия MIT), переработанный под бренд GetSuAi:
