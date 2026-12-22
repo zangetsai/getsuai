@@ -1,0 +1,142 @@
+name: GetSuAi Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (for example 0.1.0)"
+        required: true
+        default: "0.1.0"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: getsuai-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  OPENCODE_RUNE_BUILD_CHANNEL: stable
+  OPENCODE_RUNE_WINDOW_TITLE: GetSuAi
+  OPENCODE_RUNE_BUNDLE_ID: ai.getsuai.desktop
+  OPENCODE_RUNE_URL_SCHEME: getsuai
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js (for bundled CLI fetch)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $version = "${{ github.ref_name }}" -replace '^v', ''
+          } else {
+            $version = "${{ inputs.version }}"
+          }
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid version '$version' (expected MAJOR.MINOR.PATCH)"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "OPENCODE_RUNE_VERSION=$version" >> $env:GITHUB_ENV
+          Write-Host "Building GetSuAi $version"
+
+      - name: Install Rust toolchain (from packages/desktop/rust-toolchain.toml)
+        working-directory: packages/desktop
+        shell: pwsh
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - name: Stamp crate version
+        working-directory: packages/desktop
+        shell: bash
+        run: apps/desktop/scripts/set-crate-version.sh "$PWD" "$OPENCODE_RUNE_VERSION"
+
+      - name: Build Windows installer
+        working-directory: packages/desktop
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE 'dist'
+          apps/installer/scripts/package.ps1 -Out $out -Profile release-thin -Arch x64 -NoPgo
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $dist = Join-Path $env:GITHUB_WORKSPACE 'dist'
+          $files = Get-ChildItem -LiteralPath $dist -File | Where-Object { $_.Name -like 'GetSuAi-*' } | Sort-Object Name
+          if (-not $files) { throw 'No GetSuAi artifacts were produced' }
+          $lines = foreach ($f in $files) {
+            '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLowerInvariant(), $f.Name
+          }
+          Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Value $lines -Encoding ascii
+          $lines | ForEach-Object { Write-Host $_ }
+          Get-ChildItem -LiteralPath $dist -File | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GetSuAi-${{ steps.ver.outputs.version }}-windows-x64
+          path: dist/*
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: GetSuAi-${{ needs.build.outputs.version }}-windows-x64
+          path: dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          ls -la dist
+          files=$(find dist -maxdepth 1 -type f | sort)
+          notes=$(cat <<EOF
+          GetSuAi ${VERSION} — настольное AI-приложение для программирования (Windows x64).
+
+          - Установщик: \`GetSuAi-${VERSION}-windows-x64-setup.exe\`
+          - Переносимая папка: \`GetSuAi-${VERSION}-windows-x64.zip\`
+          - Контрольные суммы: \`SHA256SUMS.txt\`
+
+          Установщик не подписан цифровой подписью: при первом запуске Windows SmartScreen может показать предупреждение — «Подробнее» → «Выполнить в любом случае».
+
+          GetSuAi — форк OpenCode (MIT), не связан с OpenCode / Anomaly Innovations, Inc.
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $files --clobber
+          else
+            gh release create "$TAG" $files --title "GetSuAi $VERSION" --notes "$notes" --latest
+          fi
