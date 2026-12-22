@@ -1,0 +1,73 @@
+name: GetSuAi Release
+
+# Publishes a GitHub Release from the artifacts of an existing GetSuAi Windows build run.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (for example getsuai-v0.1.0)"
+        required: true
+        type: string
+      version:
+        description: "Version shown in the release title (for example 0.1.0)"
+        required: true
+        type: string
+      run_id:
+        description: "Run id whose GetSuAi artifacts to publish"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: getsuai-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          pattern: GetSuAi-*
+          merge-multiple: true
+          path: dist
+          github-token: ${{ github.token }}
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist
+          files=$(find dist -maxdepth 1 -type f | sort)
+          if [ -z "$files" ]; then echo "no artifacts found" >&2; exit 1; fi
+          cat > release-notes.md <<'EOF'
+          GetSuAi — настольное AI-приложение для программирования (Windows x64).
+
+          - Установщик: `GetSuAi-<версия>-windows-x64-setup.exe`
+          - Переносимая папка: `GetSuAi-<версия>-windows-x64.zip`
+          - Контрольные суммы: `SHA256SUMS.txt`
+
+          Установка в профиль пользователя (`%LOCALAPPDATA%\Programs\GetSuAi`), права администратора не нужны.
+
+          Установщик не подписан цифровой подписью: при первом запуске Windows SmartScreen может показать предупреждение — «Подробнее» → «Выполнить в любом случае».
+
+          GetSuAi — форк OpenCode (MIT), не связан с OpenCode / Anomaly Innovations, Inc.
+          EOF
+          repo="${{ github.repository }}"
+          if gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$repo" --title "GetSuAi $VERSION" --notes-file release-notes.md
+            gh release upload "$TAG" $files --repo "$repo" --clobber
+          else
+            gh release create "$TAG" $files --repo "$repo" --title "GetSuAi $VERSION" --notes-file release-notes.md --latest
+          fi
+          gh release view "$TAG" --repo "$repo" --json url,tagName,assets --jq '"release " + .tagName + " " + .url + " assets: " + ([.assets[].name] | join(", "))'

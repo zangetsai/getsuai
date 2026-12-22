@@ -124,20 +124,20 @@ jobs:
           set -euo pipefail
           ls -la dist
           files=$(find dist -maxdepth 1 -type f | sort)
-          notes=$(cat <<EOF
-          GetSuAi ${VERSION} — настольное AI-приложение для программирования (Windows x64).
+          cat > release-notes.md <<'EOF'
+          GetSuAi — настольное AI-приложение для программирования (Windows x64).
 
-          - Установщик: \`GetSuAi-${VERSION}-windows-x64-setup.exe\`
-          - Переносимая папка: \`GetSuAi-${VERSION}-windows-x64.zip\`
-          - Контрольные суммы: \`SHA256SUMS.txt\`
+          - Установщик: `GetSuAi-<версия>-windows-x64-setup.exe`
+          - Переносимая папка: `GetSuAi-<версия>-windows-x64.zip`
+          - Контрольные суммы: `SHA256SUMS.txt`
 
           Установщик не подписан цифровой подписью: при первом запуске Windows SmartScreen может показать предупреждение — «Подробнее» → «Выполнить в любом случае».
 
           GetSuAi — форк OpenCode (MIT), не связан с OpenCode / Anomaly Innovations, Inc.
           EOF
-          )
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" $files --clobber
+          repo="${{ github.repository }}"
+          if gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            gh release upload "$TAG" $files --repo "$repo" --clobber
           else
-            gh release create "$TAG" $files --title "GetSuAi $VERSION" --notes "$notes" --latest
+            gh release create "$TAG" $files --repo "$repo" --title "GetSuAi $VERSION" --notes-file release-notes.md --latest
           fi
