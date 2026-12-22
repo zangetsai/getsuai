@@ -1,5 +1,5 @@
-//! OpenCode-specific `rune_update` configuration: dual-protocol `AnomalyFeed`
-//! (`anoma.ly/release` and `opencode.ai/update`), trust policies, and host hooks.
+//! GetSuAi `rune_update` configuration (forked from OpenCode Rune).
+//! Automatic updates are disabled in this fork so it never polls upstream OpenCode services.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,7 +8,7 @@ use rune_update::config::{
     DEFAULT_CHECK_INTERVAL, DEFAULT_INITIAL_DELAY, DEFAULT_MANIFEST_TIMEOUT,
     UpdaterConfig as RuneUpdaterConfig,
 };
-const DEFAULT_SERVICE_URL: &str = "https://opencode.ai/update";
+const DEFAULT_SERVICE_URL: &str = "https://getsu.ai/update";
 use rune_update::feed::{AnomalyFeed, AnomalyProtocol, Feed, allowed_update_url, is_loopback_http};
 use rune_update::hooks::{ExternalOpen, ProfileLease, UpdateHooks};
 use rune_update::model::BuildChannel;
@@ -99,10 +99,10 @@ const NIX_MACOS_BUNDLE_ID_TAG: &[u8] = b"<string>ai.opencode.desktop.nix</string
 #[cfg(target_os = "macos")]
 const INFO_PLIST_MAX_BYTES: u64 = 16 * 1024;
 
-/// True when `OPENCODE_DISABLE_AUTOUPDATE` is set to `1` or `true` (case-insensitive),
-/// matching `packages/cli/src/services/updater.ts`.
+/// True when automatic updates are disabled. GetSuAi builds ship without upstream updates:
+/// the fork must never poll or download OpenCode releases.
 pub(crate) fn env_autoupdate_disabled() -> bool {
-    env("OPENCODE_DISABLE_AUTOUPDATE").is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    true
 }
 
 #[cfg(unix)]

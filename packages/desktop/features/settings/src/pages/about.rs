@@ -220,7 +220,7 @@ fn view_impl<H: AboutHost>(s: &dyn SettingsHost, p: &Pal) -> El {
             .dir(rune::Direction::Ltr)
             .font(BODY)
             .color(p.faint)
-            .link(Link::new(0..site_words.len(), "https://opencode.ai").role("link").label(site_words).hover(link_hover)),
+            .link(Link::new(0..site_words.len(), "https://getsu.ai").role("link").label(site_words).hover(link_hover)),
     );
     let notices_words = t!("settings.about.notices.title");
     let notices = row()
@@ -249,7 +249,7 @@ fn view_impl<H: AboutHost>(s: &dyn SettingsHost, p: &Pal) -> El {
 }
 
 #[inline(never)]
-fn build_about_page(s: &dyn SettingsHost, p: &Pal, others: u32, parts: [El; 3], wire_link: fn(El) -> El) -> El {
+fn build_about_page(s: &dyn SettingsHost, p: &Pal, _others: u32, parts: [El; 3], _wire_link: fn(El) -> El) -> El {
     let [version_button, site, notices] = parts;
     let line = |key: &str, words: &str, faint: bool| {
         text(words.to_owned())
@@ -259,20 +259,9 @@ fn build_about_page(s: &dyn SettingsHost, p: &Pal, others: u32, parts: [El; 3], 
             .wrap()
             .align(rune::Align::Center)
     };
-    let others_label = opencode_i18n::plural!("settings.about.otherContributor", others);
-    let mut writers: Vec<String> = WRITERS.iter().map(|w| (*w).to_owned()).collect();
-    writers.push(others_label.clone());
-    let mut writer_links: Vec<(String, String)> = WRITERS.iter().map(|w| ((*w).to_owned(), profile(w))).collect();
-    writer_links.push((others_label, "https://github.com/anomalyco/opencode/graphs/contributors".to_owned()));
-    let illustrator_links: Vec<(String, String)> = ILLUSTRATORS.iter().map(|w| ((*w).to_owned(), profile(w))).collect();
     let ink = p.muted;
     let (stem, weak) = (ink.alpha(ink.a * 0.2), ink.alpha(ink.a * 0.2 * 0.3));
     let wordmark = wordmark(&s.settings_pages().wordmark.letters, 178.0 / 234.0, stem, weak).key("settings-about-wordmark");
-    let clipped = |key: &str, glyph: rune::IconSource, w: f32, h: f32| el().key(key.to_owned()).size(w, h).clip_soft(0.0).child(icon(glyph, w));
-    #[cfg(not(target_arch = "wasm32"))]
-    let brush = brush_native::icon().map(|ic| clipped("settings-about-anomaly-brush", ic.into(), 126.72, 48.384));
-    #[cfg(target_arch = "wasm32")]
-    let brush = brush_web::icon_for(s.waker()).map(|ic| clipped("settings-about-anomaly-brush", ic.into(), 126.72, 48.384));
     let heading = el()
         .key("settings-about-heading")
         .absolute(0.0, 0.0).w(1.0).h(1.0).clip_soft(0.0)
@@ -290,23 +279,6 @@ fn build_about_page(s: &dyn SettingsHost, p: &Pal, others: u32, parts: [El; 3], 
         .items_center()
         .child(col().key("settings-about-intro").items_center().gap(14.0).child(version_button).child(line("license", t!("settings.about.license"), false)))
         .child(wordmark)
-        .child(
-            col()
-                .key("settings-about-credits")
-                .w_full()
-                .items_center()
-                .gap(16.0)
-                .child(credit_line(p, "writers", t!("settings.about.writtenByNames", names = opencode_i18n::list(&writers)), &writer_links, wire_link))
-                .child(credit_line(p, "illustrators", t!("settings.about.illustratedByNames", names = opencode_i18n::list(&ILLUSTRATORS)), &illustrator_links, wire_link)),
-        )
-        .child(
-            col()
-                .w_full()
-                .items_center()
-                .gap(16.0)
-                .child(line("published", t!("settings.about.firstPublished"), false))
-                .child(line("illustrated", t!("settings.about.firstIllustrated"), false)),
-        )
         .child(site)
         .child(
             col()
@@ -316,20 +288,9 @@ fn build_about_page(s: &dyn SettingsHost, p: &Pal, others: u32, parts: [El; 3], 
                 .gap(16.0)
                 .child(line("description", t!("settings.about.description"), false))
                 .child(line("trademark", t!("settings.about.trademark"), false))
-                .child(line("typeset", t!("settings.about.typeset"), false))
                 .child(notices),
         )
-        .child(line("tagline", t!("settings.about.tagline"), false))
-        .children(legal_icon().map(|ic| clipped("settings-about-legal", ic.into(), 109.2, 19.2)))
-        .child(
-            col()
-                .key("settings-about-copyright")
-                .w_full()
-                .items_center()
-                .gap(12.0)
-                .child(line("copyright", t!("settings.about.copyright"), false))
-                .children(brush),
-        );
+        .child(line("copyright", t!("settings.about.copyright"), false));
     col().key("settings-about").w_full().px(24.0).items_center().child(content)
 }
 
@@ -689,37 +650,37 @@ mod brush_web {
     }
 }
 
-/// The wordmark spelling `letters`, `k` points a unit of its 234 by 42 grid, each letter 30 on.
-/// Matches `.settings-about-wordmark { width: 178px; height: 32px; }` (avoiding `42 * 178/234 = 31.95`
-/// flooring by 1 px at 1.5x scale).
-fn wordmark(letters: &[u8; 8], k: f32, stem: rune::Color, weak: rune::Color) -> El {
+/// GetSuAi's pixel wordmark on the 234 x 42 logo grid, at `k` points a unit.
+fn wordmark(_letters: &[u8; 8], k: f32, stem: rune::Color, weak: rune::Color) -> El {
+    let _ = weak;
     let mut logo = el().size((234.0 * k).round(), (42.0 * k).round()).dir(rune::Direction::Ltr).pixel_snap(false);
-    let (mut ib, mut xb, mut yb, mut wb, mut hb) =
-        ([0u8; 20], [0u8; 20], [0u8; 20], [0u8; 20], [0u8; 20]);
-    for (i, &letter) in letters.iter().enumerate() {
-        let idx = format_u64(i as u64, &mut ib);
-        for &(x, y, w, h, shadow) in LETTERS[usize::from(letter) % LETTERS.len()] {
-            logo = logo.child(
-                with_stack_key_parts(
-                    &[
-                        "l",
-                        idx,
-                        "-",
-                        format_u64(u64::from(x), &mut xb),
-                        "-",
-                        format_u64(u64::from(y), &mut yb),
-                        "-",
-                        format_u64(u64::from(w), &mut wb),
-                        "-",
-                        format_u64(u64::from(h), &mut hb),
-                    ],
-                    |key| el().key(key),
-                )
-                .absolute((f32::from(x) + i as f32 * 30.0) * k, f32::from(y) * k)
-                .size(f32::from(w) * k, f32::from(h) * k)
-                .fill(if shadow { weak } else { stem }),
-            );
-        }
+    for (x, y, w, h) in logo_rects() {
+        logo = logo.child(el().absolute(x * k, y * k).size(w * k, h * k).fill(stem));
     }
     logo
+}
+
+fn logo_rects() -> Vec<(f32, f32, f32, f32)> {
+    // GetSuAi pixel wordmark: 5x7 glyphs on a 3-unit cell grid inside the 234x42 logo box.
+    const GLYPHS: [[&str; 7]; 7] = [
+        ["01110", "10001", "10000", "10111", "10001", "10001", "01110"],
+        ["00000", "00000", "01110", "10001", "11111", "10000", "01110"],
+        ["00100", "00100", "11111", "00100", "00100", "00100", "00011"],
+        ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+        ["00000", "00000", "10001", "10001", "10001", "10001", "01111"],
+        ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+        ["00110", "00110", "00000", "00110", "00110", "00110", "00110"],
+    ];
+    let mut rects = Vec::new();
+    for (gi, glyph) in GLYPHS.iter().enumerate() {
+        let gx = 10.0 + gi as f32 * 31.0;
+        for (row, bits) in glyph.iter().enumerate() {
+            for (col, bit) in bits.bytes().enumerate() {
+                if bit == b'1' {
+                    rects.push((gx + col as f32 * 6.0, 1.0 + row as f32 * 6.0, 3.0, 3.0));
+                }
+            }
+        }
+    }
+    rects
 }

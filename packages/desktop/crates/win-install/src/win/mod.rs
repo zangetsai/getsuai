@@ -1,5 +1,5 @@
-//! OpenCode (Rune) Windows install registration, legacy Rune adoption, and `opencode://`
-//! hand-back layered over `rune_update::win_install`.
+//! GetSuAi Windows install registration layered over `rune_update::win_install`.
+//! (Forked from OpenCode Rune; uses its own product IDs and `getsuai://` scheme.)
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -119,7 +119,7 @@ pub fn other_installs(p: &Product) -> Vec<String> {
 pub(super) fn in_opencode_family(name: &str) -> bool {
     name == STABLE_ID
         || name
-            .strip_prefix("ai.opencode.desktop.")
+            .strip_prefix("ai.getsuai.desktop.")
             .is_some_and(|rest| !rest.is_empty())
         || name
             .strip_prefix(LEGACY_RUNE_ID)
@@ -163,10 +163,10 @@ pub fn registered_product_for_root(p: &Product, root: &Path) -> Option<Product> 
 
 fn legacy_rune_product(version: &str) -> Product {
     Product::from_build(
-        Some("OpenCode (Rune)"),
+        Some("GetSuAi (Rune)"),
         Some(LEGACY_RUNE_ID),
         Some("dev"),
-        Some("opencode-rune"),
+        Some("getsuai-rune"),
         version,
     )
 }

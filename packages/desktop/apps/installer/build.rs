@@ -45,9 +45,9 @@ fn main() {
     let version = env("OPENCODE_RUNE_VERSION").or_else(|| env("CARGO_PKG_VERSION")).unwrap_or_default();
     let dir = PathBuf::from(env("CARGO_MANIFEST_DIR").unwrap_or_default());
     let (icon, file_name) = if channel.as_deref() == Some("stable") {
-        ("../desktop/assets/icon-prod/icon.ico", "opencode-setup.exe")
+        ("../desktop/assets/icon-prod/icon.ico", "getsuai-setup.exe")
     } else {
-        ("../desktop/assets/icon-dev/icon.ico", "opencode-dev-setup.exe")
+        ("../desktop/assets/icon-dev/icon.ico", "getsuai-dev-setup.exe")
     };
     let icon = dir.join(icon);
     let manifest = dir.join("setup.manifest");
