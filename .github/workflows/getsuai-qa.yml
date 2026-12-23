@@ -49,7 +49,6 @@ jobs:
           Write-Host "installer exit code: $($p.ExitCode)"
           Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Out-String | Write-Host
           if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
-          Get-ChildItem -LiteralPath $dir -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String | Write-Host
           $exe = Join-Path $dir 'opencode-desktop.exe'
           if (-not (Test-Path -LiteralPath $exe)) { throw "installed exe missing: $exe" }
           $reported = (& $exe --version | Out-String).Trim()
@@ -66,3 +65,92 @@ jobs:
           if (-not $scheme) { throw 'getsuai:// scheme not registered' }
           Write-Host "scheme getsuai -> $($scheme.'(default)')"
           Write-Host 'QA OK'
+
+  isolation:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          pattern: GetSuAi-*
+          merge-multiple: true
+          path: dist
+          github-token: ${{ github.token }}
+
+      - name: Install beside a fake OpenCode and prove it stays untouched
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem -LiteralPath dist -File | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
+          if (-not $setup) { throw 'no setup.exe in artifacts' }
+
+          # A stand-in for an installed OpenCode Desktop (Electron): folder, exe, uninstall
+          # entries under the upstream GUIDs, and a Start menu shortcut pointing at it.
+          $ocRoot = Join-Path $env:LOCALAPPDATA 'Programs\ai.opencode.desktop'
+          New-Item -ItemType Directory -Force -Path $ocRoot | Out-Null
+          $ocExe = Join-Path $ocRoot 'OpenCode.exe'
+          Set-Content -LiteralPath $ocExe -Value 'FAKE OPENCODE EXE' -Encoding ascii
+          $ocHash = (Get-FileHash -LiteralPath $ocExe -Algorithm SHA256).Hash
+          $stableGuid = '{d074f30d-5f88-5885-b075-be1348cc7676}'
+          $devGuid = '{b82a3793-6cb8-5d2a-9ed8-4e6f2297ac4b}'
+          $unRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+          foreach ($guid in @($stableGuid, $devGuid)) {
+            $key = Join-Path $unRoot $guid
+            New-Item -Path $key -Force | Out-Null
+            New-ItemProperty -Path $key -Name DisplayName -Value 'OpenCode' -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path $key -Name InstallLocation -Value $ocRoot -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path $key -Name DisplayIcon -Value "$ocExe,0" -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path $key -Name UninstallString -Value "$ocRoot\Uninstall OpenCode.exe" -PropertyType String -Force | Out-Null
+            New-Item -Path "HKCU:\Software\$guid" -Force | Out-Null
+            New-ItemProperty -Path "HKCU:\Software\$guid" -Name InstallLocation -Value $ocRoot -PropertyType String -Force | Out-Null
+          }
+          $lnkDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+          $ocLnk = Join-Path $lnkDir 'OpenCode.lnk'
+          $sh = New-Object -ComObject WScript.Shell
+          $link = $sh.CreateShortcut($ocLnk)
+          $link.TargetPath = $ocExe
+          $link.WorkingDirectory = $ocRoot
+          $link.Save()
+          Write-Host "fixture: $ocRoot (+ $ocExe, uninstall entries, $ocLnk)"
+
+          # Install GetSuAi into its default folder, without naming a directory.
+          $log = Join-Path $env:RUNNER_TEMP 'getsuai-isolation.log'
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '--silent', '--log', $log -Wait -PassThru
+          Write-Host "installer exit code: $($p.ExitCode)"
+          Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Out-String | Write-Host
+          if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
+
+          # GetSuAi landed in its own folder…
+          $gsuRoot = Join-Path $env:LOCALAPPDATA 'Programs\GetSuAi'
+          $gsuExe = Join-Path $gsuRoot 'opencode-desktop.exe'
+          if (-not (Test-Path -LiteralPath $gsuExe)) { throw "GetSuAi is not installed beside OpenCode: $gsuExe" }
+          Write-Host "GetSuAi installed in $gsuRoot"
+
+          # …and OpenCode is exactly as it was.
+          if (-not (Test-Path -LiteralPath $ocExe)) { throw 'the OpenCode folder was removed' }
+          if ((Get-FileHash -LiteralPath $ocExe -Algorithm SHA256).Hash -ne $ocHash) { throw 'the OpenCode exe was modified' }
+          foreach ($guid in @($stableGuid, $devGuid)) {
+            $key = Join-Path $unRoot $guid
+            if (-not (Test-Path $key)) { throw "the OpenCode uninstall entry $guid was removed" }
+            $props = Get-ItemProperty -LiteralPath $key
+            if ($props.InstallLocation -ne $ocRoot) { throw "OpenCode InstallLocation changed: $($props.InstallLocation)" }
+            if (-not (Test-Path "HKCU:\Software\$guid")) { throw "HKCU\Software\$guid was removed" }
+          }
+          if (-not (Test-Path -LiteralPath $ocLnk)) { throw 'the OpenCode shortcut was removed' }
+          $target = $sh.CreateShortcut($ocLnk).TargetPath
+          if ($target -ne $ocExe) { throw "the OpenCode shortcut was retargeted to $target" }
+          Write-Host "OpenCode untouched: $ocExe, uninstall entries, shortcut -> $target"
+
+          # Its own registration, and nothing of GetSuAi inside the OpenCode folder.
+          $entry = Get-ChildItem -LiteralPath $unRoot |
+            Where-Object { (Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like 'GetSuAi*' } |
+            Select-Object -First 1
+          if (-not $entry) { throw 'no GetSuAi uninstall entry registered' }
+          $ep = Get-ItemProperty -LiteralPath $entry.PSPath
+          Write-Host "GetSuAi entry: $($entry.PSChildName) | $($ep.DisplayName) | $($ep.Publisher) | $($ep.InstallLocation)"
+          if ($ep.InstallLocation -notlike "*GetSuAi*") { throw "GetSuAi registered against $($ep.InstallLocation)" }
+          $stray = Get-ChildItem -LiteralPath $ocRoot -File | Where-Object { $_.Name -notlike 'OpenCode*' }
+          if ($stray) { throw "GetSuAi files were written into the OpenCode folder: $($stray.Name -join ', ')" }
+          Write-Host 'ISOLATION OK'
